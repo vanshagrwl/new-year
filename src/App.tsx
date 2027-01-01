@@ -296,6 +296,21 @@ function App(): JSX.Element {
   const audioRef = useRef<HTMLAudioElement>(null);
   const revealTimerRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    const preloadPromises = experienceConfig.memories
+      .filter((memory) => 'preload' in memory && memory.preload)
+      .map((memory) => {
+        const image = new Image();
+        image.decoding = 'async';
+        image.fetchPriority = 'high';
+        image.src = memory.image;
+        return image.decode().catch((error: unknown) => {
+          console.error(`Unable to preload memory image: ${memory.image}`, error);
+        });
+      });
+    void Promise.all(preloadPromises);
+  }, []);
+
   const handleUnlockComplete = useCallback((): void => {
     setIsCelebrating(false);
     setIsUnlocked(true);
@@ -517,7 +532,7 @@ function App(): JSX.Element {
         <div className="memory-grid">
           {experienceConfig.memories.map((memory, index) => (
             <button className="memory-card" key={`${memory.alt}-${index}`} onClick={() => setSelectedMemory(memory)} aria-label={`Open memory ${index + 1}`}>
-              <span className="memory-card__image-wrap"><img src={memory.image} alt={memory.alt} loading="lazy" style={{ objectPosition: memory.objectPosition ?? '50% 50%' }} onError={(event) => { event.currentTarget.style.display = 'none'; }} /></span>
+              <span className="memory-card__image-wrap"><img src={memory.image} alt={memory.alt} loading="eager" decoding="async" fetchPriority={'preload' in memory && memory.preload ? 'high' : 'auto'} style={{ objectPosition: memory.objectPosition ?? '50% 50%' }} onError={(event) => { event.currentTarget.style.display = 'none'; }} /></span>
             </button>
           ))}
         </div>
