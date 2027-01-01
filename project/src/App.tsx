@@ -8,19 +8,6 @@ import { experienceConfig } from '@/config/experienceConfig';
 gsap.registerPlugin(ScrollTrigger);
 
 type Memory = (typeof experienceConfig.memories)[number];
-type Countdown = { days: number; hours: number; minutes: number; seconds: number; totalSeconds: number };
-
-function getCountdown(): Countdown {
-  const difference = Math.max(0, new Date(experienceConfig.targetDate).getTime() - Date.now());
-  const totalSeconds = Math.floor(difference / 1000);
-  return {
-    days: Math.floor(totalSeconds / 86400),
-    hours: Math.floor((totalSeconds % 86400) / 3600),
-    minutes: Math.floor((totalSeconds % 3600) / 60),
-    seconds: totalSeconds % 60,
-    totalSeconds,
-  };
-}
 
 function scrollToSection(id: string): void {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -177,8 +164,13 @@ function UnlockCelebrationCanvas({ onComplete }: { onComplete: () => void }): JS
 
     const draw = (time: number): void => {
       const elapsed = time - startedAt;
-      context.fillStyle = 'rgba(18, 6, 20, 0.14)';
-      context.fillRect(0, 0, width, height);
+      if (elapsed < 16) {
+        context.fillStyle = '#08040a';
+        context.fillRect(0, 0, width, height);
+      } else {
+        context.fillStyle = 'rgba(8, 4, 10, 0.14)';
+        context.fillRect(0, 0, width, height);
+      }
       particles.forEach((particle) => {
         particle.x += particle.vx;
         particle.y += particle.vy;
@@ -257,12 +249,12 @@ function FireworksCanvas(): JSX.Element {
     };
 
     const draw = (time: number): void => {
-      context.fillStyle = 'rgba(18, 6, 20, 0.22)';
-      context.fillRect(0, 0, width, height);
       if (time - lastBurst > 1100) {
         burst();
         lastBurst = time;
       }
+      context.fillStyle = 'rgba(18, 6, 20, 0.22)';
+      context.fillRect(0, 0, width, height);
       particles.forEach((particle) => {
         particle.x += particle.vx;
         particle.y += particle.vy;
@@ -294,33 +286,20 @@ function FireworksCanvas(): JSX.Element {
 }
 
 function App(): JSX.Element {
-  const [countdown, setCountdown] = useState<Countdown>(getCountdown());
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [isCelebrating, setIsCelebrating] = useState(false);
+  const [curtainClosing, setCurtainClosing] = useState(false);
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
   const [selectedMemory, setSelectedMemory] = useState<Memory | null>(null);
   const [letterText, setLetterText] = useState(experienceConfig.letterText);
   const [musicOn, setMusicOn] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const replayedRef = useRef(false);
+  const revealTimerRef = useRef<number | null>(null);
 
   const handleUnlockComplete = useCallback((): void => {
     setIsCelebrating(false);
     setIsUnlocked(true);
   }, []);
-
-  useEffect(() => {
-    const updateCountdown = (): void => {
-      const nextCountdown = getCountdown();
-      setCountdown(nextCountdown);
-      if (nextCountdown.totalSeconds === 0 && !isUnlocked && !isCelebrating && !replayedRef.current) {
-        setIsCelebrating(true);
-      }
-    };
-    updateCountdown();
-    const countdownInterval = window.setInterval(updateCountdown, 1000);
-    return () => window.clearInterval(countdownInterval);
-  }, [isCelebrating, isUnlocked]);
 
   useEffect(() => {
     const previousScrollRestoration = window.history.scrollRestoration;
@@ -365,6 +344,19 @@ function App(): JSX.Element {
   }, [isUnlocked]);
 
   useEffect(() => {
+    if (!selectedMemory) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [selectedMemory]);
+
+  useEffect(() => () => {
+    if (revealTimerRef.current !== null) window.clearTimeout(revealTimerRef.current);
+  }, []);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') setSelectedMemory(null);
     };
@@ -386,6 +378,7 @@ function App(): JSX.Element {
       return;
     }
     audio.muted = false;
+    audio.volume = 0.5;
     try {
       await audio.play();
       syncMusicState();
@@ -395,20 +388,57 @@ function App(): JSX.Element {
     }
   };
 
+  const openCurtain = async (): Promise<void> => {
+    if (curtainClosing) return;
+    setCurtainClosing(true);
+    if (revealTimerRef.current !== null) window.clearTimeout(revealTimerRef.current);
+    revealTimerRef.current = window.setTimeout(() => {
+      revealTimerRef.current = null;
+      setIsCelebrating(true);
+    }, 1650);
+    const audio = audioRef.current;
+    if (audio) {
+      audio.muted = false;
+      audio.volume = 0.5;
+      try {
+        await audio.play();
+        syncMusicState();
+      } catch {
+        audio.pause();
+        setMusicOn(false);
+      }
+    }
+  };
+
   const replayExperience = (): void => {
-    replayedRef.current = true;
+    if (revealTimerRef.current !== null) {
+      window.clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
+    setCurtainClosing(false);
     setIsCelebrating(false);
     setIsUnlocked(false);
     setEnvelopeOpen(false);
     setSelectedMemory(null);
-    setMusicOn(false);
     audioRef.current?.pause();
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    setMusicOn(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
     <main className={`experience-shell ${isUnlocked ? 'is-unlocked' : 'is-locked'}`}>
       <AtmosphereCanvas />
+      {!isUnlocked && (
+        <div className={`curtain-overlay ${curtainClosing ? 'is-opening' : ''}`} aria-label="New Year surprise curtain">
+          <div className="curtain-half curtain-half--left" />
+          <div className="curtain-half curtain-half--right" />
+          <div className="curtain-center">
+            <p className="curtain-kicker">A little surprise is waiting</p>
+            <h2>Here&apos;s a surprise for you <span>✨</span></h2>
+            <button className="curtain-button" onClick={openCurtain} disabled={curtainClosing}>Click to Open <Heart size={15} fill="currentColor" /></button>
+          </div>
+        </div>
+      )}
       {isCelebrating && <UnlockCelebrationCanvas onComplete={handleUnlockComplete} />}
       {experienceConfig.musicUrl && (
         <audio
@@ -442,24 +472,8 @@ function App(): JSX.Element {
           <p className="eyebrow">A special New Year wish for</p>
           <h1>Thandi <Heart className="title-heart" size={48} fill="currentColor" /></h1>
           <p className="hero-subtitle">{experienceConfig.subtitle}</p>
-          <div className="countdown" aria-label="Countdown to New Year 2027">
-            {[
-              { label: 'days', value: countdown.days },
-              { label: 'hours', value: countdown.hours },
-              { label: 'minutes', value: countdown.minutes },
-              { label: 'seconds', value: countdown.seconds },
-            ].map(({ label, value }) => (
-              <div className="countdown-tile" key={label}>
-                <strong>{String(value).padStart(2, '0')}</strong>
-                <span>{label}</span>
-              </div>
-            ))}
-          </div>
-          <p className="countdown-note">{isUnlocked ? 'Your New Year surprise is ready to open.' : 'Your New Year surprise unlocks when the countdown hits zero.'}</p>
-          {isUnlocked ? (
+          {isUnlocked && (
             <button className="pill-button unlock-button" onClick={() => scrollToSection('surprise')}>Scroll down / open your surprise <ArrowDown size={15} /></button>
-          ) : (
-            <span className="locked-status">Waiting for the clock to reach zero</span>
           )}
         </div>
         <FriendsIllustration />
@@ -502,8 +516,8 @@ function App(): JSX.Element {
         </div>
         <div className="memory-grid">
           {experienceConfig.memories.map((memory, index) => (
-            <button className="memory-card" key={`${memory.date}-${index}`} onClick={() => setSelectedMemory(memory)} aria-label={`Open memory ${index + 1}`}>
-              <span className="memory-card__image-wrap"><img src={memory.image} alt={memory.alt} loading="lazy" /></span>
+            <button className="memory-card" key={`${memory.alt}-${index}`} onClick={() => setSelectedMemory(memory)} aria-label={`Open memory ${index + 1}`}>
+              <span className="memory-card__image-wrap"><img src={memory.image} alt={memory.alt} loading="lazy" style={{ objectPosition: memory.objectPosition ?? '50% 50%' }} onError={(event) => { event.currentTarget.style.display = 'none'; }} /></span>
             </button>
           ))}
         </div>
@@ -545,8 +559,7 @@ function App(): JSX.Element {
         <div className="lightbox" role="dialog" aria-modal="true" aria-label="Expanded memory" onClick={() => setSelectedMemory(null)}>
           <div className="lightbox__panel" onClick={(event) => event.stopPropagation()}>
             <button className="lightbox__close" onClick={() => setSelectedMemory(null)} aria-label="Close memory"><X size={20} /></button>
-            <img src={selectedMemory.image} alt={selectedMemory.alt} />
-            <div className="lightbox__copy"><span>{selectedMemory.date}</span><h3>{selectedMemory.caption}</h3></div>
+            <img src={selectedMemory.image} alt={selectedMemory.alt} style={{ objectPosition: selectedMemory.objectPosition ?? '50% 50%' }} onError={(event) => { event.currentTarget.style.display = 'none'; }} />
           </div>
           <div className="lightbox__hint"><ChevronLeft size={14} /> Click outside to close <ChevronRight size={14} /></div>
         </div>
